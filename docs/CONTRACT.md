@@ -13,7 +13,6 @@
 | `NOT_FOUND` | 404 |
 | `VALIDATION_ERROR` | 422 |
 | `CONFLICT` | 409 |
-| `LLM_TIMEOUT` | 200 (`is_fallback: true`로 응답) |
 
 ## 엔드포인트 요약
 | Method | Path | 설명 |
@@ -26,7 +25,7 @@
 | GET | `/runs` | 목록 (페이지네이션) |
 | GET | `/runs/{run_id}` | 상세 (samples/events 포함) |
 | DELETE | `/runs/{run_id}` | 삭제 (hard delete, reports CASCADE) |
-| POST | `/runs/{run_id}/report` | AI 리포트 생성 |
+| POST | `/runs/{run_id}/report` | 분석 결과 리포트 생성 |
 | GET | `/runs/{run_id}/report` | 리포트 조회 |
 | GET | `/plans` | 기간별 계획 |
 | POST | `/plans` | 계획 생성 |
@@ -126,7 +125,7 @@
 
 `source: "MANUAL"` (수기 기록)은 `started_at`·`duration_sec`만 필수.
 **`goal_type`/`goal_value`는 보내지 않는다** — 사후 기록에는 목표라는 개념이 없다 (`ERD.md` §5).
-`completed`는 `true` 고정, `samples`/`events`·`target_*`·지표는 전부 `null`. AI 리포트도 생성하지 않는다.
+`completed`는 `true` 고정, `samples`/`events`·`target_*`·지표는 전부 `null`. 분석 결과 리포트도 생성하지 않는다.
 
 ### 유효 러닝·센서 품질
 
@@ -171,10 +170,13 @@ GPS 누락 시 `null`을 허용하는 숫자다.
 `POST /runs` 요청 바디 + 서버 계산 지표 전체 + `report`(있으면).
 
 ## POST /runs/{run_id}/report
-정상 LLM, fallback, 기존 리포트 재조회 모두 200을 반환한다.
-이미 리포트가 있으면 LLM을 다시 호출하지 않고 기존 리포트를 반환한다.
-LLM 8초 타임아웃. 초과·실패·쿼터 초과 시 룰베이스 폴백 문구로 **200 응답** (`is_fallback: true`).
-`source=MANUAL`은 422 `VALIDATION_ERROR`, 분석 불가 APP 러닝은 수치를 꾸미지 않은 폴백 리포트를 200으로 반환한다.
+리포트는 **서버의 규칙 기반 로직으로만** 만든다(`server/app/services/fallback.py`). 외부 AI 모델은 호출하지 않는다.
+새로 만들 때와 기존 리포트를 재조회할 때 모두 200을 반환한다. 이미 리포트가 있으면 다시 만들지 않는다.
+`source=MANUAL`은 422 `VALIDATION_ERROR`, 분석 불가 APP 러닝은 수치를 꾸미지 않은 리포트를 200으로 반환한다.
+
+- `is_fallback`은 새로 만드는 리포트에서 **항상 `true`**, `model`은 **항상 `null`**이다.
+  필드는 앱 호환을 위해 남겨 둔다. 해커톤 기간에 LLM으로 만든 리포트가 DB에 남아 있으면 그 행만 `false`/모델명을 그대로 돌려준다.
+- 규칙 기반 리포트는 `hypothesis`·`recovery_note`를 채우지 않는다(`null`). 필드는 nullable로 유지한다.
 
 ```json
 {
@@ -185,19 +187,19 @@ LLM 8초 타임아웃. 초과·실패·쿼터 초과 시 룰베이스 폴백 문
     "후반 리듬 하락 11%",
     "개입 2회, 목표 하향 없음"
   ],
-  "hypothesis": "후반 페이스가 낮아진 원인은 초반보다 빠른 리듬으로 시작한 영향일 수 있어요",
+  "hypothesis": null,
   "prescription": "다음 러닝에서는 시작 5분 동안 현재보다 낮은 리듬을 유지해 보세요",
   "next_goal_text": "다음 목표: 18분 완주, 리듬 157",
   "next_target_min": 153, "next_target_max": 161,
-  "recovery_note": "오늘처럼 완주한 날은 다음 러닝까지 하루 정도 간격을 두면 리듬이 안정됩니다",
+  "recovery_note": null,
   "limitation": null,
   "metrics": { "rhythm_score": 0.72, "late_drop_rate": 0.11,
                "fatigue_index": 0.34, "in_range_sec": 886 },
-  "is_fallback": false, "model": "...", "created_at": "..."
+  "is_fallback": true, "model": null, "created_at": "..."
 }
 ```
 
-### 출력 필드 7개 (LLM JSON schema는 이 표가 전부)
+### 출력 필드 7개 (리포트 본문은 이 표가 전부)
 | 필드 | 타입 | 내용 | 필수 |
 | --- | --- | --- | --- |
 | `verdict` | `string` | 한 줄 판정 — 가장 중요한 **관찰** | **필수** |
@@ -211,7 +213,7 @@ LLM 8초 타임아웃. 초과·실패·쿼터 초과 시 룰베이스 폴백 문
 
 > 다른 문서에서 *"6요소"*로 부르던 것과 같은 대상이다. **실제 필드는 위 7개(+`next_target_*`)**이고,
 > `신뢰도`라는 이름은 쓰지 않는다 — 필드명은 `limitation` 하나뿐이다.
-> LLM 스키마를 만들 때 이 표 외의 필드를 추가하지 않는다.
+> 리포트 로직을 바꿀 때 이 표 외의 필드를 추가하지 않는다. 저장 전 검증은 `server/app/services/report_validation.py`가 한다.
 
 - **표현 원칙**: *"~때문이다"* 금지, *"~의 영향일 수 있어요"*로 가설임을 명시.
   의료 진단·통증 원인·치료 처방은 생성하지 않는다. 사용자를 비난하거나 성과를 과장하지 않는다.

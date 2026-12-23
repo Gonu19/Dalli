@@ -85,8 +85,8 @@ export default function Report() {
         <Metric label="평균 페이스" value={formatPace(pace)} />
       </View> : null}
       {hasRunData ? <SampleGraphs samples={samples} events={events} targetCadenceMin={targetCadenceMin} targetCadenceMax={targetCadenceMax} rhythmScore={rhythmScore} /> : null}
-      {create.isPending ? <Text style={styles.reportState}>AI 리포트를 만들고 있어요...</Text> : null}
-      {create.error ? <Pressable onPress={() => runId && create.mutate(runId)} style={({ pressed }) => [styles.retry, pressed && styles.buttonPressed]}><Text style={styles.retryText}>{isOfflineError(create.error) ? '연결 후 AI 리포트 다시 만들기' : 'AI 리포트 다시 만들기'}</Text></Pressable> : null}
+      {create.isPending ? <Text style={styles.reportState}>분석 결과 리포트를 만들고 있어요...</Text> : null}
+      {create.error ? <Pressable onPress={() => runId && create.mutate(runId)} style={({ pressed }) => [styles.retry, pressed && styles.buttonPressed]}><Text style={styles.retryText}>{isOfflineError(create.error) ? '연결 후 분석 결과 리포트 다시 만들기' : '분석 결과 리포트 다시 만들기'}</Text></Pressable> : null}
     </Animated.ScrollView>
     <ScrollHeaderScrim opaque scrollY={scrollY} />
     <View style={styles.floatingActions}>
@@ -95,7 +95,7 @@ export default function Report() {
         onPress={() => router.push({ pathname: '/run/ai', params: { runId: runId ?? '' } })}
         style={({ pressed }) => [styles.ai, !report && styles.disabledButton, pressed && styles.buttonPressed]}
       >
-        <Text style={styles.buttonText}>AI 상세 리포트 보기</Text>
+        <Text style={styles.buttonText}>분석 결과 리포트 보기</Text>
       </Pressable>
       <Pressable
         onPress={() => router.dismissTo('/')}

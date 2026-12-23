@@ -34,7 +34,6 @@ def postgres_auth_environment():
     previous_secret = os.environ.get("JWT_SECRET")
     os.environ["DATABASE_URL"] = database_url
     os.environ["JWT_SECRET"] = POSTGRES_AUTH_SECRET
-    os.environ.setdefault("OPENAI_API_KEY", "")
     clear_settings_cache()
     clear_database_caches()
     config = Config("alembic.ini")

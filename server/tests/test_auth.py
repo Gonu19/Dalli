@@ -83,7 +83,6 @@ def settings(secret: str = TEST_SECRET) -> Settings:
     return Settings(
         database_url="postgresql+psycopg://test:test@localhost:5432/dalli_test",
         jwt_secret=secret,
-        openai_api_key="",
     )
 
 

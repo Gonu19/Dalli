@@ -40,11 +40,10 @@ def seed_postgres_engine():
         pytest.skip("TEST_DATABASE_URL is not set; seed PostgreSQL tests skipped")
     if "test" not in (make_url(database_url).database or "").lower():
         pytest.fail("TEST_DATABASE_URL must point to a database whose name contains 'test'")
-    previous = {name: os.environ.get(name) for name in ("DATABASE_URL", "JWT_SECRET", "OPENAI_API_KEY")}
+    previous = {name: os.environ.get(name) for name in ("DATABASE_URL", "JWT_SECRET")}
     os.environ.update(
         DATABASE_URL=database_url,
         JWT_SECRET="seed-postgres-test-secret-with-32-bytes",
-        OPENAI_API_KEY="",
     )
     clear_settings_cache()
     clear_database_caches()
@@ -258,7 +257,7 @@ def test_seed_requires_current_alembic_head(seed_postgres_engine, monkeypatch) -
 
 
 @pytest.mark.postgres
-def test_seed_does_not_call_external_http_or_llm(seed_postgres_engine, monkeypatch) -> None:
+def test_seed_does_not_call_external_http(seed_postgres_engine, monkeypatch) -> None:
     def fail_request(*args, **kwargs):
         raise AssertionError("seed must not call external HTTP")
 

@@ -33,6 +33,31 @@ uvicorn app.main:app --reload
 python -m pytest -q
 ```
 
+### Docker로 테스트 (로컬에 Python 3.12가 없을 때)
+
+고정된 의존성(`pydantic-core` 등)은 Python 3.14용 휠이 없다. 로컬 Python 버전과 무관하게
+운영과 같은 3.12 이미지에서 돌린다. **레포 루트**를 연결해야 한다(mock 테스트가 `docs/mock-data/`를 읽는다).
+
+```bash
+# 단위 테스트 — PostgreSQL 테스트는 TEST_DATABASE_URL이 없으면 skip
+docker run --rm -v "$PWD/..:/repo" -v dalli-pip-cache:/root/.cache/pip -w /repo/server \
+  python:3.12.11-slim-bookworm sh -c "pip install -q -r requirements-dev.txt && python -m pytest -q"
+
+# PostgreSQL 통합까지 — 테스트 전용 DB 컨테이너(포트 비공개)
+docker network create dalli-test-net
+docker run -d --name dalli-test-db --network dalli-test-net \
+  -e POSTGRES_DB=dalli_test -e POSTGRES_USER=dalli -e POSTGRES_PASSWORD=local-test-only postgres:16.4-bookworm
+U=postgresql+psycopg://dalli:local-test-only@dalli-test-db:5432/dalli_test
+docker run --rm --network dalli-test-net -v "$PWD/..:/repo" -v dalli-pip-cache:/root/.cache/pip -w /repo/server \
+  -e TEST_DATABASE_URL=$U -e DATABASE_URL=$U -e JWT_SECRET=local-test-only-jwt-secret-with-32-bytes \
+  python:3.12.11-slim-bookworm sh -c "pip install -q -r requirements-dev.txt && python -m pytest -q"
+
+# 정리
+docker rm -f dalli-test-db && docker network rm dalli-test-net
+```
+
+Windows Git Bash에서는 경로 변환을 막기 위해 앞에 `MSYS_NO_PATHCONV=1`을 붙이고 `$PWD/..` 대신 `C:/.../Dalli`처럼 절대 경로를 쓴다.
+
 최초 스키마 revision은 `0001_initial_schema`다. 모델을 추가할 때는
 `app/models/__init__.py`에 import한 뒤 autogenerate 결과를 `docs/ERD.md`와 대조한다.
 
@@ -62,46 +87,15 @@ python -m uvicorn app.mock_main:app --host 0.0.0.0 --port 8001
 APP_ENV=development
 DATABASE_URL=postgresql+psycopg://dalli:<pw>@db:5432/dalli
 JWT_SECRET=<random-32-bytes>
-OPENAI_API_KEY=<key>
-LLM_ENABLED=false
-OPENAI_MODEL=gpt-4o-mini
-LLM_TIMEOUT_SEC=8
 ```
 **절대 커밋 금지.** `.env.example`만 커밋, 실값은 EC2에 직접 설정.
 
-### 선택적 LLM 리포트
+### 리포트
 
-LLM은 기본적으로 꺼져 있다. `LLM_ENABLED=false`이거나 `OPENAI_API_KEY`가 비어
-있어도 서버는 정상 시작하고 결정적인 fallback 리포트를 200으로 반환한다. 실제
-LLM을 사용할 환경에서만 커밋되지 않는 `server/.env`에 다음 값을 설정한다.
-
-```dotenv
-LLM_ENABLED=true
-OPENAI_API_KEY=<실제 키>
-OPENAI_MODEL=gpt-4o-mini
-LLM_TIMEOUT_SEC=8
-```
-
-`OPENAI_MODEL` 기본값은 Structured Outputs를 지원하는 저비용 모델이며 코드에
-분산해 하드코딩하지 않는다. OpenAI Responses API의 Pydantic structured output을
-사용하고 SDK 재시도는 0회다. SDK timeout과 서버 측 전체 deadline을 모두 8초
-이하로 적용한다. 외부 호출에는 집계 지표와 허용된 러닝 요약만 전달하며 원본
-`samples`·`events`는 보내지 않는다.
-
-timeout, 연결·인증·rate limit·공급자 오류, 빈 응답, JSON/schema/Pydantic 검증
-실패 시 기존 fallback을 저장하고 200을 반환한다. 이미 저장된 리포트는 외부 호출
-없이 그대로 반환한다. 로그에는 실행 결과와 안전한 분류만 남고 API key, 전체
-prompt, 원본 센서 데이터와 공급자 오류 원문은 남기지 않는다.
-
-선택적 실제 호출 테스트는 명시적으로 허용했을 때 한 건만 실행된다. 계정 정책에
-따라 비용이 발생할 수 있으며 기본 pytest와 CI에서는 항상 skip된다.
-
-```powershell
-$env:RUN_OPENAI_LIVE_TEST = "1"
-$env:OPENAI_API_KEY = "<server/.env의 키>"
-$env:OPENAI_MODEL = "gpt-4o-mini"
-python -m pytest -q -m openai_live
-```
+리포트는 규칙 기반으로만 만든다(`app/services/fallback.py`). 외부 AI 호출이 없으므로
+API 키가 필요 없다. 저장 전에 `app/services/report_validation.py`가 응답 계약(빈 문장 금지,
+근거 1~3개, 보호 값 유지)을 확인한다. 예전 `.env`에 `OPENAI_*`·`LLM_*` 값이 남아 있어도
+설정 로딩은 그 키를 무시한다.
 
 ## 개발·데모 시드
 
@@ -184,7 +178,6 @@ $env:POSTGRES_USER = "dalli"
 $env:POSTGRES_PASSWORD = "day1-local-only-password"
 $env:DATABASE_URL = "postgresql+psycopg://dalli:day1-local-only-password@db:5432/dalli_day1_test"
 $env:JWT_SECRET = "day1-local-only-jwt-secret-with-32-bytes"
-$env:OPENAI_API_KEY = ""
 
 docker compose -p dalli-day1-gate up -d db
 docker compose -p dalli-day1-gate exec -T db psql -U dalli -d dalli_day1_test -tAc `
@@ -225,7 +218,6 @@ $env:POSTGRES_PASSWORD = "bep17-local-only-password"
 $env:APP_ENV = "test"
 $env:DATABASE_URL = "postgresql+psycopg://dalli:bep17-local-only-password@db:5432/dalli_bep17_test"
 $env:JWT_SECRET = "bep17-local-only-jwt-secret-with-32-bytes"
-$env:OPENAI_API_KEY = ""
 
 docker compose -p dalli-bep17-e2e config
 docker compose -p dalli-bep17-e2e up -d db
@@ -287,15 +279,10 @@ app/
   schemas/   Pydantic (Sample · Event 포함)
   routers/   auth  users  runs  reports  plans  calendar  stats
   services/
-    metrics.py    FI · Rhythm Score · 평균값
-    llm.py        8초 타임아웃
-    fallback.py   룰베이스 문구
+    metrics.py            FI · Rhythm Score · 평균값 — 계산식은 ../docs/ENGINE.md §10
+    fallback.py           규칙 기반 리포트 문구
+    report_validation.py  리포트 저장 전 계약 검증
 ```
-
-## 구현 순서
-1. `fallback.py` — **`llm.py`보다 먼저.** LLM 없이도 리포트가 나와야 시연이 안 죽음
-2. `metrics.py` — 계산식은 [../docs/ENGINE.md](../docs/ENGINE.md) §10
-3. `llm.py` — 8초 타임아웃, 초과·실패 시 폴백으로 **200 응답** (5xx 금지)
 
 ## 규칙
 - API 계약 변경은 [../docs/CONTRACT.md](../docs/CONTRACT.md)를 **먼저** 고치고 구현 → push + 팀 알림
@@ -309,4 +296,3 @@ app/
 | `gen_random_uuid()` 없음 | `CREATE EXTENSION IF NOT EXISTS pgcrypto;` |
 | 실기기에서 API 접속 안 됨 | 컨테이너 포트가 루프백 바인딩. 개발 중엔 `0.0.0.0:8000` + 보안그룹 확인 |
 | alembic autogenerate가 빈 마이그레이션 | `alembic/env.py`에 모델 import 누락 |
-| 리포트 요청이 오래 걸림 | `LLM_TIMEOUT_SEC=8` 확인, 폴백 경로 동작 확인 |

@@ -108,7 +108,6 @@ def unauthenticated_client(db):
     app.dependency_overrides[get_settings] = lambda: Settings(
         database_url="postgresql+psycopg://test:test@localhost:5432/dalli_test",
         jwt_secret="test-only-jwt-secret-with-sufficient-length",
-        openai_api_key="",
     )
     return TestClient(app)
 

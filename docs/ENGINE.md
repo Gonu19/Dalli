@@ -592,7 +592,7 @@ def fatigue_index(rs, ldr, condition) -> float | None:
 폴백 문구 분기도 같은 경계값을 쓴다. D-3 야외 테스트 후 실측을 보고 경계를 조정할 것.
 
 ### 다음 목표 추천
-완주 여부·안정성·개입 횟수·후반 변화 기반. **AI 리포트 응답에 포함**(별도 API 없음).
+완주 여부·안정성·개입 횟수·후반 변화 기반. **분석 결과 리포트 응답에 포함**(별도 API 없음).
 세션 간 업시프트 조건(§2)을 만족하면 `next_target`을 `+2`로 올린다.
 
 ## 13. 목적별 피드백 방침
@@ -699,8 +699,8 @@ def fatigue_index(rs, ldr, condition) -> float | None:
 서버가 같은 트랜잭션에서 계획을 `DONE`으로 바꾼다(`CONTRACT.md`).
 구현은 `store/plan-link.ts`, 상수는 `PLAN_LINK_WINDOW_HOURS`.
 
-### 폴백에도 같은 규칙을 적용한다
+### 리포트에도 같은 규칙을 적용한다
 
-LLM이 죽어도 목적별 분기는 유지된다. 룰베이스는 위 표의 **`prescription` 축 한 문장**만
-목적별로 바꾸고, 나머지는 기존 폴백 문구를 그대로 쓴다. 가설(`hypothesis`)은 폴백에서
-생성하지 않는다는 규칙이 여기서도 유효하다(`CONTRACT.md`).
+리포트는 규칙 기반으로만 만든다(외부 AI 호출 없음). 위 표의 **`prescription` 축 한 문장**만
+목적별로 바꾸고, 나머지는 공통 문구를 그대로 쓴다. 가설(`hypothesis`)은 생성하지 않는다
+(`CONTRACT.md`).

@@ -149,8 +149,8 @@ npx openapi-typescript http://localhost:8000/openapi.json -o app/src/types/api.t
 
 ### 상태 코드·OpenAPI 확인
 
-- 실제 FastAPI `POST /runs/{run_id}/report`는 정상 LLM, disabled/failure fallback,
-  기존 리포트 재요청 모두 `200`이다. `GET /runs/{run_id}/report`도 성공 시 `200`이다.
+- 실제 FastAPI `POST /runs/{run_id}/report`는 규칙 기반 리포트 생성과
+  기존 리포트 재요청 모두 `200`이다(외부 AI 호출 없음, `is_fallback: true`). `GET /runs/{run_id}/report`도 성공 시 `200`이다.
 - 실제 FastAPI `POST /runs`만 최초 생성 `201`, 동일 사용자·`client_run_id` 재요청
   `200`이다. report POST의 규칙과 섞지 않는다.
 - report 라우터의 POST 성공 코드는 `200` 하나이며, 관련 테스트가 `200`·인증·not

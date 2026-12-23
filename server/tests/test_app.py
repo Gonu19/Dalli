@@ -15,7 +15,7 @@ def test_application_imports() -> None:
 
 
 def test_application_logging_allows_info_diagnostics() -> None:
-    assert logging.getLogger("app.services.llm").isEnabledFor(logging.INFO)
+    assert logging.getLogger("app.services.reports").isEnabledFor(logging.INFO)
 
 
 def test_health_is_public_and_returns_liveness(app: FastAPI) -> None:

@@ -11,7 +11,6 @@ from app.config import Settings, get_settings
 from app.deps import get_current_user, get_db
 from app.main import create_app
 from app.models import Report, Run, User
-from app.services.llm import LLMReportContent
 
 
 NOW = datetime(2026, 8, 15, tzinfo=timezone.utc)
@@ -122,7 +121,6 @@ def unauthenticated_client(db: FakeSession) -> TestClient:
     app.dependency_overrides[get_settings] = lambda: Settings(
         database_url="postgresql+psycopg://test:test@localhost:5432/dalli_test",
         jwt_secret="test-only-jwt-secret-with-sufficient-length",
-        openai_api_key="",
     )
     return TestClient(app)
 
@@ -181,84 +179,37 @@ def test_first_analyzable_post_creates_fallback_report_with_200():
     assert body["is_fallback"] is True and body["model"] is None
 
 
-def test_valid_llm_report_is_saved_with_server_metrics_and_200(monkeypatch):
+def test_report_is_always_rule_based_and_keeps_server_metrics():
     owner = user()
     run = app_run(owner)
     db = FakeSession([run, None])
-    llm_content = LLMReportContent(
-        verdict="오늘은 안정적인 리듬을 이어간 러닝이에요.",
-        evidence=["안정 구간 100%"],
-        hypothesis="일정한 리듬의 영향일 수 있어요.",
-        prescription="다음에도 같은 리듬으로 시작해 보세요.",
-        next_goal_text="다음 목표: 3분 완주, 리듬 159",
-        next_target_min=155,
-        next_target_max=163,
-        recovery_note=None,
-        limitation="위치 정보가 없어 거리와 페이스는 분석하지 않았어요.",
-    )
-    monkeypatch.setattr(
-        "app.services.reports.generate_llm_report",
-        lambda *_: llm_content,
-    )
-    llm_settings = Settings(
-        database_url="postgresql+psycopg://test:test@localhost:5432/dalli_test",
-        jwt_secret="test-only-jwt-secret-with-sufficient-length",
-        openai_api_key="test-key",
-        llm_enabled=True,
-        openai_model="gpt-4o-mini",
-    )
 
-    response = client_for(owner, db, llm_settings).post(f"/runs/{run.id}/report")
+    response = client_for(owner, db).post(f"/runs/{run.id}/report")
 
     assert response.status_code == 200
-    assert response.json()["is_fallback"] is False
-    assert response.json()["model"] == "gpt-4o-mini"
-    assert response.json()["metrics"]["rhythm_score"] == 1.0
-    assert db.added[0].is_fallback is False
-    assert db.added[0].model == "gpt-4o-mini"
+    assert response.json()["is_fallback"] is True
+    assert response.json()["model"] is None
+    assert db.added[0].is_fallback is True and db.added[0].model is None
     assert run.rhythm_score == Decimal("1.000")
 
 
-def test_llm_persistence_failure_is_logged_without_faking_fallback(monkeypatch, caplog):
+def test_persistence_failure_is_logged_without_exception_detail(caplog):
     owner = user()
     run = app_run(owner)
     db = FakeSession(
         [run, None],
         commit_error=SQLAlchemyError("database secret detail"),
     )
-    llm_content = LLMReportContent(
-        verdict="오늘은 안정적인 리듬을 이어간 러닝이에요.",
-        evidence=["안정 구간 100%"],
-        hypothesis="일정한 리듬의 영향일 수 있어요.",
-        prescription="다음 러닝도 같은 리듬으로 시작해 보세요.",
-        next_goal_text="다음 목표: 3분 완주, 리듬 159",
-        next_target_min=153,
-        next_target_max=161,
-        recovery_note=None,
-        limitation="위치 정보가 없어 거리와 페이스는 분석하지 않았어요.",
-    )
-    monkeypatch.setattr(
-        "app.services.reports.generate_llm_report",
-        lambda *_: llm_content,
-    )
-    llm_settings = Settings(
-        database_url="postgresql+psycopg://test:test@localhost:5432/dalli_test",
-        jwt_secret="test-only-jwt-secret-with-sufficient-length",
-        openai_api_key="test-key",
-        llm_enabled=True,
-        openai_model="gpt-4o-mini",
-    )
-    caplog.set_level("INFO", logger="app.services.llm")
+    caplog.set_level("ERROR", logger="app.services.reports")
 
     with pytest.raises(SQLAlchemyError):
-        client_for(owner, db, llm_settings).post(f"/runs/{run.id}/report")
+        client_for(owner, db).post(f"/runs/{run.id}/report")
 
     diagnostic = json.loads(caplog.records[-1].message)
-    assert diagnostic["event"] == "llm_report_persistence_failure"
+    assert diagnostic["event"] == "report_persistence_failure"
     assert diagnostic["stage"] == "persistence"
-    assert diagnostic["reason_codes"] == ["persistence_failure"]
-    assert diagnostic["fallback"] is False
-    assert diagnostic["model"] == "gpt-4o-mini"
+    assert diagnostic["run_id"] == str(run.id)
+    assert db.rollbacks == 1
     assert "database secret detail" not in caplog.text
 
 
@@ -299,15 +250,11 @@ def test_post_corrupted_app_run_without_target_range_returns_422():
     assert not db.added and db.commits == 0
 
 
-def test_duplicate_post_returns_existing_report_unchanged_without_write(monkeypatch):
+def test_duplicate_post_returns_existing_report_unchanged_without_write():
     owner = user()
     run = app_run(owner)
     existing = report(run)
     db = FakeSession([run, existing])
-    monkeypatch.setattr(
-        "app.services.reports.generate_llm_report",
-        lambda *_: (_ for _ in ()).throw(AssertionError("LLM must not be called")),
-    )
     response = client_for(owner, db).post(f"/runs/{run.id}/report")
     assert response.status_code == 200
     assert response.json()["id"] == str(existing.id)

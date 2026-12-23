@@ -29,7 +29,6 @@ def postgres_engine() -> Engine:
     previous_url = os.environ.get("DATABASE_URL")
     os.environ["DATABASE_URL"] = database_url
     os.environ.setdefault("JWT_SECRET", "integration-test-secret")
-    os.environ.setdefault("OPENAI_API_KEY", "")
     clear_settings_cache()
     alembic_config = Config("alembic.ini")
     command.upgrade(alembic_config, "head")

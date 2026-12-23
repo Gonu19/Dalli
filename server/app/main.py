@@ -14,8 +14,8 @@ from app.routers.users import router as users_router
 
 
 # Uvicorn configures its own loggers but leaves the root logger at WARNING.
-# Dalli's structured LLM diagnostics include successful INFO events, so make
-# the application log level explicit for every runtime entrypoint.
+# Make the application log level explicit for every runtime entrypoint so
+# Dalli's structured INFO diagnostics are not silently dropped.
 logging.basicConfig(level=logging.INFO)
 logging.getLogger().setLevel(logging.INFO)
 

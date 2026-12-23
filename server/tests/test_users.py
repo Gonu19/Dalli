@@ -76,7 +76,6 @@ def auth_settings() -> Settings:
     return Settings(
         database_url="postgresql+psycopg://test:test@localhost:5432/dalli_test",
         jwt_secret="test-only-jwt-secret-with-sufficient-length",
-        openai_api_key="",
     )
 
 

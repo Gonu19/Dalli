@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+import json
 import logging
 import time
 from uuid import UUID
@@ -9,15 +10,16 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.config import Settings
 from app.exceptions import ApplicationError
 from app.models import Report, Run, User
 from app.schemas.reports import ReportMetricsResponse, ReportResponse
 from app.services.fallback import build_fallback_report
-from app.services.llm import generate_llm_report, llm_values, log_llm_event
 from app.services.metrics import compute_run_metrics
-from app.services.report_quality import validate_fallback_content
+from app.services.report_validation import validate_fallback_content
 from app.services.run_quality import assess_run_quality
+
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -56,11 +58,21 @@ def _constraint_name(exc: IntegrityError) -> str | None:
     return getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
 
 
+def _log_persistence_failure(run: Run, started_at: float) -> None:
+    """저장 실패를 JSON 한 줄로 남긴다. 예외 원문은 싣지 않는다 — DB 세부가 섞일 수 있다."""
+    fields = {
+        "event": "report_persistence_failure",
+        "run_id": str(run.id),
+        "stage": "persistence",
+        "elapsed_ms": round(max(0.0, time.monotonic() - started_at) * 1000, 1),
+    }
+    logger.error(json.dumps(fields, ensure_ascii=False, separators=(",", ":"), sort_keys=True))
+
+
 def create_report(
     db: Session,
     user: User,
     run_id: UUID,
-    settings: Settings,
 ) -> ReportSaveResult:
     run = _owned_run(db, user, run_id, for_update=True)
     if run.source == "MANUAL":
@@ -84,16 +96,9 @@ def create_report(
             message="러닝의 목표 범위를 확인할 수 없습니다.",
             status_code=422,
         ) from None
-    content = (
-        generate_llm_report(run, quality, metrics, fallback, settings)
-        if quality.is_analyzable
-        else None
-    )
-    if content is None:
-        values = asdict(fallback)
-        values["evidence"] = list(fallback.evidence)
-    else:
-        values = llm_values(content, settings.openai_model)
+    # 리포트는 언제나 규칙 기반이다 — 외부 모델을 부르지 않는다.
+    values = asdict(fallback)
+    values["evidence"] = list(fallback.evidence)
     report = Report(run_id=run.id, **values)
     db.add(report)
     persistence_started_at = time.monotonic()
@@ -107,29 +112,11 @@ def create_report(
             existing = db.scalar(select(Report).where(Report.run_id == run.id))
             if existing is not None:
                 return ReportSaveResult(existing, run, False, quality.is_analyzable)
-        log_llm_event(
-            logging.ERROR,
-            "llm_report_persistence_failure",
-            run,
-            stage="persistence",
-            reason_codes=("persistence_failure",),
-            fallback=content is None,
-            model=settings.openai_model if content is not None else None,
-            started_at=persistence_started_at,
-        )
+        _log_persistence_failure(run, persistence_started_at)
         raise
     except SQLAlchemyError:
         db.rollback()
-        log_llm_event(
-            logging.ERROR,
-            "llm_report_persistence_failure",
-            run,
-            stage="persistence",
-            reason_codes=("persistence_failure",),
-            fallback=content is None,
-            model=settings.openai_model if content is not None else None,
-            started_at=persistence_started_at,
-        )
+        _log_persistence_failure(run, persistence_started_at)
         raise
 
 

@@ -1,18 +1,15 @@
 from functools import lru_cache
 
-from pydantic import Field, SecretStr
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     database_url: str
     jwt_secret: SecretStr
-    openai_api_key: SecretStr = SecretStr("")
-    llm_enabled: bool = False
-    openai_model: str = "gpt-4o-mini"
-    llm_timeout_sec: int = Field(default=8, ge=1, le=8)
     app_env: str | None = None
 
+    # 모르는 키는 무시한다 — 예전 `.env`에 남은 OPENAI_*·LLM_* 값이 있어도 기동은 막지 않는다.
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

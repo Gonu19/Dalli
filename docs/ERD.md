@@ -143,7 +143,7 @@ CREATE TABLE reports (
 );
 ```
 
-AI 리포트 출력 필드는 `CONTRACT.md`의 `POST /runs/{run_id}/report` 절이 단일 진실이다.
+분석 결과 리포트 출력 필드는 `CONTRACT.md`의 `POST /runs/{run_id}/report` 절이 단일 진실이다.
 여기에는 컬럼만 둔다. **`신뢰도`라는 이름은 쓰지 않는다 — 필드는 `limitation` 하나다.**
 
 `evidence`는 짧은 문장 배열이라 정규화하지 않고 JSONB로 둔다.
@@ -248,7 +248,7 @@ class Sample(BaseModel):
 | `rhythm_score` / `late_drop_rate` / `fatigue_index` | O | **NULL** |
 | `intervention_count` / `downshift_count` | O | **NULL** |
 | `samples` / `events` | O | **NULL** |
-| AI 리포트 생성 | O | **안 함** |
+| 분석 결과 리포트 생성 | O | **안 함** |
 
 **수기 기록에 `goal_type`/`goal_value`는 두지 않는다.** 이미 뛴 것을 사후에 남기는 기능이라
 "목표"라는 개념이 성립하지 않는다. 따라서 완주 판정 기준도 없으므로 `completed`는 `true` 고정이며

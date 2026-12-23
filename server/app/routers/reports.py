@@ -3,7 +3,6 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
-from app.config import Settings, get_settings
 from app.deps import get_current_user, get_db
 from app.models import User
 from app.schemas.reports import ReportResponse
@@ -36,9 +35,8 @@ def create_report(
     run_id: UUID,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-    settings: Settings = Depends(get_settings),
 ) -> ReportResponse:
-    result = create_report_service(db, current_user, run_id, settings)
+    result = create_report_service(db, current_user, run_id)
     return report_response(result.report, result.run)
 
 

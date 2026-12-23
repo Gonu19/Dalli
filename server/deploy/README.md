@@ -8,7 +8,8 @@ Nginx 업스트림 `127.0.0.1:8000`은 Mock과 실 API에서 동일하다.
 - Ubuntu EC2의 SSH 접속 정보
 - API 도메인과 EC2를 가리키는 DNS A/AAAA 레코드
 - 보안 그룹 인바운드: SSH는 허용된 관리 IP, HTTP/HTTPS는 80/443
-- `server/.env`에 직접 입력할 `DATABASE_URL`, `JWT_SECRET`, `OPENAI_API_KEY`
+- `server/.env`에 직접 입력할 `DATABASE_URL`, `JWT_SECRET`
+  (리포트는 규칙 기반이라 외부 AI 키가 필요 없다. 예전 `OPENAI_*`·`LLM_*` 값이 남아 있어도 무시된다)
 
 실제 비밀값은 저장소, 셸 기록, 이 문서에 넣지 않는다.
 
