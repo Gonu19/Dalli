@@ -95,7 +95,7 @@ git pull --rebase && git push
 ## 8. 환경변수
 ```
 app/.env      ← 커밋 금지  EXPO_PUBLIC_API_URL=https://<api-domain>
-server/.env   ← 커밋 금지  DATABASE_URL / JWT_SECRET / OPENAI_API_KEY
+server/.env   ← 커밋 금지  DATABASE_URL / JWT_SECRET
 ```
 - **`.env.example`만 커밋한다.** 앱도 서버도 같다. 실값은 각자 로컬·EC2에 직접 넣는다.
 - `app/.env`를 추적하면 개발용 터널 주소나 임시 EC2 IP가 저장소에 남는다.
